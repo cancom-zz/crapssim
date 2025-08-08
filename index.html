@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Craps — The Ultimate Dice Simulator</title>
+  <style>
+    :root{--bg:#0b6b2f;--panel:#0e3b23;--accent:#ffd966;--muted:#bcd9c2}
+    html,body{height:100%;margin:0;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial}
+    body{background:linear-gradient(180deg,#08331a 0%, #06301a 60%);color:#fff;display:flex;align-items:stretch}
+    .app{display:grid;grid-template-columns:360px 1fr;gap:18px;padding:18px;width:100%}
+    .panel{background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(0,0,0,0.05));border-radius:12px;padding:16px;box-shadow:var(--shadow, 0 6px 20px rgba(0,0,0,0.6));}
+    header{display:flex;align-items:center;gap:12px}
+    h1{margin:0;font-size:20px}
+    .left{display:flex;flex-direction:column;gap:12px}
+    .bank{font-size:28px;font-weight:700;color:var(--accent)}
+    .controls{display:flex;flex-direction:column;gap:10px}
+    label{font-size:13px;color:var(--muted)}
+    input[type=range]{width:100%}
+    .btn{background:var(--accent);color:#000;padding:10px 12px;border-radius:8px;border:none;font-weight:700;cursor:pointer}
+    .btn.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:#fff}
+    .log{height:140px;overflow:auto;background:rgba(0,0,0,0.2);padding:10px;border-radius:8px;font-size:13px}
+    .table-wrap{position:relative;border-radius:12px;overflow:hidden}
+    #renderArea{width:100%;height:100%;min-height:620px;background:linear-gradient(180deg,#0b4b2a 0%, #0b6b2f 100%);display:block}
+    .hud{position:absolute;left:20px;top:20px;background:rgba(0,0,0,0.25);padding:10px;border-radius:8px}
+    .status{font-weight:700}
+    footer{margin-top:8px;font-size:13px;color:var(--muted)}
+    .bets{display:flex;gap:8px;flex-wrap:wrap}
+    .chip{background:rgba(255,255,255,0.06);padding:8px 12px;border-radius:100px;cursor:pointer}
+    .chip.active{box-shadow:0 6px 18px rgba(0,0,0,0.6);background:linear-gradient(180deg,#fff,#ffd966);color:#000}
+    .small{font-size:12px;color:var(--muted)}
+    .credit{display:flex;justify-content:space-between;align-items:center}
+    @media (max-width:900px){.app{grid-template-columns:1fr;grid-auto-rows:auto}.left{order:2}.table-wrap{order:1}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="panel left">
+      <header>
+        <div style="width:44px;height:44px;border-radius:10px;background:linear-gradient(180deg,#fff,#ffd966);display:flex;align-items:center;justify-content:center;color:#000;font-weight:700">CR</div>
+        <div>
+          <h1>Craps — Pocket Edition</h1>
+          <div class="small">Realistic dice + complete pass-line rules</div>
+        </div>
+      </header>
+
+      <div style="margin-top:12px">
+        <div class="credit"><div class="small">Bankroll</div><div class="bank" id="bank">$1,000</div></div>
+        <div class="small">Current bet (Pass Line)</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
+          <input id="betAmount" type="range" min="5" max="500" step="5" value="25" />
+          <div style="width:80px;text-align:right">$<span id="betVal">25</span></div>
+        </div>
+        <div class="small" style="margin-top:6px;">Quick chips</div>
+        <div class="bets" style="margin-top:6px">
+          <div class="chip" data-val="5">$5</div>
+          <div class="chip" data-val="25">$25</div>
+          <div class="chip" data-val="50">$50</div>
+          <div class="chip" data-val="100">$100</div>
+          <div class="chip" data-val="200">$200</div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px" class="controls">
+        <button id="rollBtn" class="btn">Roll Dice</button>
+        <button id="autoBtn" class="btn secondary">Auto-roll: Off</button>
+        <div style="display:flex;gap:8px">
+          <button id="resetBtn" class="btn secondary">Reset Bankroll</button>
+          <button id="saveBtn" class="btn secondary">Save</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="small">Game state</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+          <div>
+            <div class="small">Phase</div>
+            <div id="phase" class="status">Come-out</div>
+          </div>
+          <div>
+            <div class="small">Point</div>
+            <div id="point" class="status">—</div>
+          </div>
+        </div>
+
+        <div style="margin-top:10px">
+          <div class="small">Event log</div>
+          <div class="log" id="log"></div>
+        </div>
+      </div>
+
+      <footer class="small">Drop-in single-file web app — drag to GitHub and enable Pages. Have fun 🥳</footer>
+    </div>
+
+    <div class="panel table-wrap">
+      <div id="renderArea"></div>
+      <div class="hud">
+        <div class="small">Last roll</div>
+        <div id="lastRoll" style="font-size:18px;font-weight:800">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Libraries: Three.js + cannon-es (UMD builds) -->
+  <script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
+  <script src="https://unpkg.com/cannon-es@0.20.0/dist/cannon-es.js"></script>
+
+  <script>
+  // ---- Utility and UI wiring ----
+  const $$ = sel => document.querySelector(sel);
+  const $all = sel => Array.from(document.querySelectorAll(sel));
+  const bankEl = $$('#bank');
+  const betRange = $$('#betAmount');
+  const betVal = $$('#betVal');
+  const rollBtn = $$('#rollBtn');
+  const autoBtn = $$('#autoBtn');
+  const resetBtn = $$('#resetBtn');
+  const saveBtn = $$('#saveBtn');
+  const logEl = $$('#log');
+  const phaseEl = $$('#phase');
+  const pointEl = $$('#point');
+  const lastRollEl = $$('#lastRoll');
+
+  // state
+  let state = {
+    bankroll: 1000,
+    bet: Number(betRange.value),
+    phase: 'comeout', // 'comeout' or 'point'
+    point: null,
+    auto: false
+  };
+
+  // persist/load
+  function loadState(){
+    try{ const s = JSON.parse(localStorage.getItem('craps_state')); if(s) Object.assign(state,s); }catch(e){}
+    updateUI();
+  }
+  function saveState(){ localStorage.setItem('craps_state', JSON.stringify(state)); appendLog('Saved game.'); }
+
+  function updateUI(){ bankEl.textContent = '$' + state.bankroll.toFixed(0); betVal.textContent = state.bet; phaseEl.textContent = state.phase === 'comeout' ? 'Come-out' : 'Point'; pointEl.textContent = state.point || '—'; }
+  function appendLog(txt){ const d = new Date().toLocaleTimeString(); logEl.innerHTML = `<div>[${d}] ${txt}</div>` + logEl.innerHTML; }
+
+  // chips
+  $all('.chip').forEach(el => el.addEventListener('click', ()=>{ const v = Number(el.dataset.val); state.bet = Math.min(state.bankroll, (state.bet + v)); betRange.value = state.bet; betVal.textContent = state.bet; }))
+
+  betRange.addEventListener('input', ()=>{ state.bet = Number(betRange.value); betVal.textContent = state.bet; })
+  resetBtn.addEventListener('click', ()=>{ state.bankroll = 1000; state.point = null; state.phase = 'comeout'; saveState(); updateUI(); appendLog('Bankroll reset.'); })
+  saveBtn.addEventListener('click', ()=>{ saveState(); })
+  autoBtn.addEventListener('click', ()=>{ state.auto = !state.auto; autoBtn.textContent = `Auto-roll: ${state.auto?'On':'Off'}`; if(state.auto) autoRollLoop(); })
+
+  // ---- Three.js + cannon setup ----
+  const container = $$('#renderArea');
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+  camera.position.set(0, 9, 14);
+  camera.lookAt(0,0,0);
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(container.clientWidth, container.clientHeight); renderer.setPixelRatio(window.devicePixelRatio);
+  container.appendChild(renderer.domElement);
+
+  // lighting
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.2); scene.add(hemi);
+  const dir = new THREE.DirectionalLight(0xffffff, 0.6); dir.position.set(5,10,7); scene.add(dir);
+
+  // table plane
+  const tableGeo = new THREE.PlaneGeometry(40, 30);
+  const tableMat = new THREE.MeshStandardMaterial({color:0x074f2a, roughness:0.9});
+  const table = new THREE.Mesh(tableGeo, tableMat); table.rotation.x = -Math.PI/2; table.position.y = 0; scene.add(table);
+
+  // three objects for two dice
+  const diceSize = 1.2;
+  function makeDieMesh(){
+    const g = new THREE.BoxGeometry(diceSize, diceSize, diceSize);
+    // create canvas textures for faces
+    const faceCanvases = [];
+    for(let i=0;i<6;i++){
+      const c = document.createElement('canvas'); c.width=256; c.height=256; const ctx=c.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,256,256);
+      ctx.fillStyle = '#000'; ctx.strokeStyle='#000'; ctx.lineWidth=10; ctx.strokeRect(10,10,236,236);
+      ctx.fillStyle='#000'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 120px sans-serif';
+      const label = ['1','2','3','4','5','6'][i]; ctx.fillText(label,128,128);
+      faceCanvases.push(new THREE.CanvasTexture(c));
+    }
+    const materials = faceCanvases.map(t=>new THREE.MeshStandardMaterial({map:t}));
+    return new THREE.Mesh(g, materials);
+  }
+
+  // physics world
+  const world = new CANNON.World({gravity: new CANNON.Vec3(0,-9.82,0)});
+  world.broadphase = new CANNON.SAPBroadphase(world);
+  world.solver.iterations = 10;
+  // ground plane
+  const groundMat = new CANNON.Material('ground');
+  const dieMat = new CANNON.Material('die');
+  const groundBody = new CANNON.Body({mass:0, shape: new CANNON.Plane(), material: groundMat});
+  groundBody.quaternion.setFromEuler(-Math.PI/2,0,0); world.addBody(groundBody);
+
+  // contact material bounce/roughness
+  const contact = new CANNON.ContactMaterial(dieMat, groundMat, {friction:0.25, restitution:0.4});
+  world.addContactMaterial(contact);
+
+  // walls (to keep dice on table)
+  const wallShape = new CANNON.Box(new CANNON.Vec3(20,1,0.5));
+  const walls = [];
+  const wallPositions = [ [0,1.1,-15.5], [0,1.1,15.5], [-20,1.1,0], [20,1.1,0] ];
+  const wallRot = [ [0,0,0], [0,0,0], [0,Math.PI/2,0], [0,Math.PI/2,0] ];
+  for(let i=0;i<4;i++){ const b=new CANNON.Body({mass:0,shape:wallShape}); b.position.set(...wallPositions[i]); b.quaternion.setFromEuler(...wallRot[i]); world.addBody(b); walls.push(b); }
+
+  // dice container
+  const dice = [];
+  function createDie(){
+    const mesh = makeDieMesh(); scene.add(mesh);
+    const half = diceSize/2;
+    const shape = new CANNON.Box(new CANNON.Vec3(half,half,half));
+    const body = new CANNON.Body({mass:1,shape,material:dieMat});
+    body.position.set((Math.random()-0.5)*2, 6+Math.random()*2, (Math.random()-0.5)*2);
+    world.addBody(body);
+    dice.push({mesh,body});
+  }
+  createDie(); createDie(); // two dice
+
+  // sync loop
+  const tmpVec = new THREE.Vector3();
+  function syncPhysics(){
+    dice.forEach(d => {
+      d.mesh.position.copy(d.body.position);
+      d.mesh.quaternion.copy(d.body.quaternion);
+    });
+  }
+
+  // throw function: applies linear impulse and angular velocity
+  function throwDice(){
+    // reset dice positions and zero velocities
+    dice.forEach((d,i)=>{
+      d.body.position.set((i===0? -1 : 1) + (Math.random()-0.5)*0.4, 6 + Math.random()*0.6, (Math.random()-0.5)*0.4);
+      d.body.velocity.setZero(); d.body.angularVelocity.setZero();
+      d.body.quaternion.setFromEuler(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
+      // impulse forward + up, randomized
+      const impulse = new CANNON.Vec3((Math.random()-0.5)*4, 5 + Math.random()*3, -6 + Math.random()*3);
+      d.body.applyImpulse(impulse, d.body.position);
+      // spin
+      d.body.angularVelocity.set((Math.random()-0.5)*30, (Math.random()-0.5)*30, (Math.random()-0.5)*30);
+    });
+  }
+
+  // determine face-up for a cube using world up vector
+  // map local face normals to craps values (custom mapping)
+  // We'll map +Y -> 1, -Y -> 6, +Z -> 2, -Z -> 5, +X -> 3, -X -> 4 (arbitrary consistent mapping)
+  const faceNormals = [ new CANNON.Vec3(0,1,0), new CANNON.Vec3(0,-1,0), new CANNON.Vec3(0,0,1), new CANNON.Vec3(0,0,-1), new CANNON.Vec3(1,0,0), new CANNON.Vec3(-1,0,0) ];
+  const faceValues = [1,6,2,5,3,4];
+
+  function dieValue(body){
+    // transform local face normal to world by quaternion
+    let best = {dot:-9, value: null};
+    const q = body.quaternion;
+    for(let i=0;i<faceNormals.length;i++){
+      const n = faceNormals[i];
+      // rotate n by quaternion q
+      const nx = n.x, ny = n.y, nz = n.z;
+      const x = q.w*q.w*nx + 2*q.x*q.w*ny + 2*q.w*q.y*nz + q.x*q.x*nx + 2*q.x*q.y*ny + 2*q.x*q.z*nz - q.y*q.y*nx - q.z*q.z*nx;
+      // That math is a bit ugly; alternative: use cannon to rotate vector
+      const worldN = new CANNON.Vec3(); q.vmult(n, worldN);
+      const dot = worldN.dot(new CANNON.Vec3(0,1,0));
+      if(dot > best.dot){ best = {dot, value: faceValues[i]}; }
+    }
+    return best.value;
+  }
+
+  // roll resolution: wait until dice settle
+  let rolling = false;
+  function rollAndResolve(){
+    if(rolling) return; if(state.bet <= 0 || state.bet > state.bankroll){ appendLog('Invalid bet.'); return; }
+    rolling = true; appendLog(`Placed $${state.bet} on Pass Line.`);
+    // subtract bet up front (we'll pay out on wins)
+    state.bankroll -= state.bet; updateUI();
+    throwDice();
+
+    // wait for dice to settle
+    const settleCheck = setInterval(()=>{
+      const maxVel = dice.reduce((m,d)=>Math.max(m, d.body.velocity.length(), d.body.angularVelocity.length()),0);
+      if(maxVel < 0.2){
+        clearInterval(settleCheck);
+        // small timeout to ensure final contact
+        setTimeout(()=>{
+          const values = dice.map(d=>dieValue(d.body));
+          const total = values[0] + values[1];
+          appendLog(`Dice: ${values[0]} + ${values[1]} = ${total}`);
+          lastRollEl.textContent = `${values[0]} + ${values[1]} = ${total}`;
+          resolveOutcome(total);
+          rolling = false;
+        }, 350);
+      }
+    }, 250);
+  }
+
+  // Craps Pass Line rules
+  function resolveOutcome(total){
+    if(state.phase === 'comeout'){
+      if(total === 7 || total === 11){ // natural
+        const win = state.bet * 2;
+        state.bankroll += win;
+        appendLog(`Natural! You win $${state.bet}.`);
+        // remain in come-out (pass line resets)
+        state.phase = 'comeout'; state.point = null;
+      } else if(total === 2 || total === 3 || total === 12){ // craps
+        appendLog(`Craps! You lose $${state.bet}.`);
+        state.phase = 'comeout'; state.point = null;
+      } else {
+        // point is set
+        state.point = total; state.phase = 'point'; appendLog(`Point is set to ${state.point}. Keep rolling.`);
+      }
+    } else {
+      // point phase
+      if(total === state.point){
+        const win = state.bet * 2;
+        state.bankroll += win; appendLog(`Made the point! You win $${state.bet}.`);
+        state.phase = 'comeout'; state.point = null;
+      } else if(total === 7){
+        appendLog(`Seven out — you lose $${state.bet}.`);
+        state.phase = 'comeout'; state.point = null;
+      } else {
+        appendLog(`No decision — keep rolling.`);
+      }
+    }
+    updateUI();
+  }
+
+  // animation loop
+  const clock = new THREE.Clock();
+  function animate(){
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 1/30);
+    world.step(1/60, dt, 3);
+    syncPhysics();
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  // adapt size
+  window.addEventListener('resize', ()=>{ renderer.setSize(container.clientWidth, container.clientHeight); camera.aspect = container.clientWidth/container.clientHeight; camera.updateProjectionMatrix(); });
+
+  // event wiring for roll button
+  rollBtn.addEventListener('click', ()=>{ rollAndResolve(); });
+
+  // auto-roll loop (useful for quick play/testing)
+  let autoInterval = null;
+  function autoRollLoop(){
+    if(!state.auto){ clearInterval(autoInterval); return; }
+    autoInterval = setInterval(()=>{ if(!rolling) rollAndResolve(); if(state.bankroll < 5) { appendLog('Bankroll too low for bet. Auto-stopped.'); state.auto = false; autoBtn.textContent = 'Auto-roll: Off'; clearInterval(autoInterval); } }, 1400);
+  }
+
+  // init
+  loadState(); appendLog('Welcome to Craps — enjoy!');
+
+  // Expose a quick keyboard shortcut: Space to roll
+  window.addEventListener('keydown', (e)=>{ if(e.code === 'Space'){ e.preventDefault(); rollAndResolve(); } });
+
+  // simple tutorial pop on first load
+  if(!localStorage.getItem('craps_seen')){
+    appendLog('Tip: Press Space or click Roll. Pass Line pays even money. Good luck!'); localStorage.setItem('craps_seen','1');
+  }
+  </script>
+</body>
+</html>
